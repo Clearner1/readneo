@@ -1,0 +1,168 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readneo-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Verify and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Check types
+        run: pnpm exec tsc --noEmit
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build standalone application
+        run: pnpm build
+
+      - name: Assemble release archive
+        id: package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          release_root="${RUNNER_TEMP}/readneo-${GITHUB_SHA}"
+          archive="${RUNNER_TEMP}/readneo-${GITHUB_SHA}.tar.gz"
+
+          test -f .next/standalone/server.js
+          install -d -m 0755 "${release_root}/.next"
+          cp -a .next/standalone/. "${release_root}/"
+          cp -a .next/static "${release_root}/.next/static"
+          cp -a public "${release_root}/public"
+          printf '%s\n' "${GITHUB_SHA}" > "${release_root}/RELEASE_SHA"
+
+          dangling_links=0
+          while IFS= read -r -d '' link; do
+            if ! resolved="$(realpath -e -- "${link}")"; then
+              unlink -- "${link}"
+              dangling_links=$((dangling_links + 1))
+              continue
+            fi
+            [[ "${resolved}" == "${release_root}/"* ]] || {
+              echo "Standalone symlink escapes the release root: ${link}" >&2
+              exit 1
+            }
+          done < <(find "${release_root}" -type l -print0)
+          echo "Pruned ${dangling_links} dangling standalone symlink(s)."
+
+          tar \
+            --create \
+            --gzip \
+            --file "${archive}" \
+            --directory "${release_root}" \
+            --sort=name \
+            --owner=0 \
+            --group=0 \
+            --numeric-owner \
+            .
+
+          tar -tzf "${archive}" >/dev/null
+          printf 'archive=%s\n' "${archive}" >> "${GITHUB_OUTPUT}"
+          printf 'archive_name=%s\n' "readneo-${GITHUB_SHA}.tar.gz" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: readneo-${{ github.sha }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    name: Deploy to production
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: readneo-${{ github.sha }}
+          path: ${{ runner.temp }}/readneo-release
+
+      - name: Configure deployment SSH
+        shell: bash
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_PORT DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing GitHub production configuration: ${name}" >&2
+              exit 1
+            fi
+          done
+
+          [[ "${DEPLOY_HOST}" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid DEPLOY_HOST" >&2; exit 1; }
+          [[ "${DEPLOY_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "Invalid DEPLOY_USER" >&2; exit 1; }
+          [[ "${DEPLOY_PORT}" =~ ^[0-9]{1,5}$ ]] || { echo "Invalid DEPLOY_PORT" >&2; exit 1; }
+          (( DEPLOY_PORT >= 1 && DEPLOY_PORT <= 65535 )) || { echo "DEPLOY_PORT is out of range" >&2; exit 1; }
+
+          ssh_dir="${RUNNER_TEMP}/readneo-ssh"
+          install -d -m 0700 "${ssh_dir}"
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > "${ssh_dir}/deploy_key"
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > "${ssh_dir}/known_hosts"
+          chmod 0600 "${ssh_dir}/deploy_key" "${ssh_dir}/known_hosts"
+
+      - name: Upload and activate release
+        shell: bash
+        env:
+          ARCHIVE: ${{ runner.temp }}/readneo-release/readneo-${{ github.sha }}.tar.gz
+          ARCHIVE_NAME: readneo-${{ github.sha }}.tar.gz
+        run: |
+          set -Eeuo pipefail
+
+          test -f "${ARCHIVE}"
+          ssh_dir="${RUNNER_TEMP}/readneo-ssh"
+          remote="${DEPLOY_USER}@${DEPLOY_HOST}"
+          remote_archive="/opt/readneo/incoming/${ARCHIVE_NAME}"
+          common_options=(
+            -i "${ssh_dir}/deploy_key"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=${ssh_dir}/known_hosts"
+          )
+
+          scp -P "${DEPLOY_PORT}" "${common_options[@]}" "${ARCHIVE}" "${remote}:${remote_archive}"
+          ssh -p "${DEPLOY_PORT}" "${common_options[@]}" "${remote}" \
+            "/opt/readneo/bin/deploy-release.sh '${GITHUB_SHA}' '${remote_archive}'"

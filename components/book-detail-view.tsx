@@ -217,7 +217,7 @@ export function BookDetailView({ bookId }: { bookId: string }) {
           <Card className="mb-4 border-primary/20 bg-primary/5">
             <CardContent className="p-4">
               <p className="text-sm font-medium text-foreground">{deepVInfo.title as string}</p>
-              {deepVInfo.subtitle && (
+              {typeof deepVInfo.subtitle === 'string' && deepVInfo.subtitle && (
                 <p className="mt-0.5 text-xs text-muted-foreground">{deepVInfo.subtitle as string}</p>
               )}
               {deepVValue !== undefined && (

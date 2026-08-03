@@ -334,10 +334,10 @@ export function StatsView() {
                     boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
                   }}
                   formatter={(value: number) => [`${value} 分钟`, '阅读时长']}
-                  labelFormatter={(_: unknown, payload: Array<Record<string, unknown>>) => {
+                  labelFormatter={(_: unknown, payload) => {
                     if (payload?.[0]?.payload) {
-                      const p = payload[0].payload as { fullDate: string }
-                      return p.fullDate
+                      const p = payload[0].payload as { fullDate?: string }
+                      return p.fullDate || ''
                     }
                     return ''
                   }}

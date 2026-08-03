@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { isPrivateApiTokenValid } from '../lib/private-api-auth.ts'
+import { normalizeNotes } from '../lib/private-api-normalize.ts'
+import { parseBookId, parseStatsParams } from '../lib/private-api-validation.ts'
+import {
+  buildPositionDeepLink,
+  buildReviewDeepLink,
+} from '../lib/weread-deep-links.ts'
+
+test('private API token validation fails closed and accepts the exact bearer token', () => {
+  const token = 'a-secure-readneo-token-with-32-chars'
+  assert.equal(isPrivateApiTokenValid(null, undefined), false)
+  assert.equal(isPrivateApiTokenValid('Bearer secret-token', 'secret-token'), false)
+  assert.equal(isPrivateApiTokenValid('Bearer wrong', token), false)
+  assert.equal(isPrivateApiTokenValid(`Bearer ${token}`, token), true)
+  assert.equal(isPrivateApiTokenValid(`Basic ${token}`, token), false)
+})
+
+test('private API query validation bounds book IDs and stats timestamps', () => {
+  assert.equal(parseBookId(new URLSearchParams('bookId=123')), '123')
+  assert.equal(parseBookId(new URLSearchParams('bookId=bad%2Fid')), null)
+  assert.equal(parseBookId(new URLSearchParams('bookId=123&bookId=456')), null)
+  assert.deepEqual(parseStatsParams(new URLSearchParams('mode=weekly&baseTime=1700000000')), {
+    mode: 'weekly',
+    baseTime: 1700000000,
+  })
+  assert.deepEqual(parseStatsParams(new URLSearchParams('mode=overall')), { mode: 'overall' })
+  assert.equal(parseStatsParams(new URLSearchParams('mode=yearly')), null)
+  assert.equal(parseStatsParams(new URLSearchParams('mode=monthly&baseTime=9999999999')), null)
+  assert.equal(parseStatsParams(new URLSearchParams('mode=monthly&baseTime=1&baseTime=2')), null)
+  assert.equal(parseStatsParams(new URLSearchParams('mode=monthly&extra=value')), null)
+})
+
+test('notes are merged, normalized, and linked to reviews or positions', () => {
+  const notes = normalizeNotes(
+    '123',
+    {
+      chapters: [{ chapterUid: 7, title: '第一章' }],
+      updated: [{ markText: '划线内容', chapterUid: 7, range: [10, 20], userVid: 88 }],
+    },
+    {
+      reviews: [
+        { review: { reviewId: 99, content: '我的想法', chapterUid: 7 } },
+        { content: '没有 reviewId 的想法', chapterUid: 7, range: '30-40' },
+      ],
+    }
+  )
+
+  assert.equal(notes.length, 3)
+  assert.deepEqual(notes[0], {
+    type: 'highlight',
+    text: '划线内容',
+    abstract: null,
+    chapter: '第一章',
+    chapterUid: '7',
+    range: '10-20',
+    reviewId: null,
+    userVid: '88',
+    bookId: '123',
+    deepLink: 'weread://bestbookmark?bookId=123&chapterUid=7&rangeStart=10&rangeEnd=20&userVid=88',
+  })
+  assert.equal(notes[1].deepLink, buildReviewDeepLink('99'))
+  assert.equal(notes[2].deepLink, buildPositionDeepLink({ bookId: '123', chapterUid: '7', range: '30-40' }))
+})
+
+test('deep links return null when required position data is invalid', () => {
+  assert.equal(buildPositionDeepLink({ bookId: '123', chapterUid: '0', range: '1-2' }), null)
+  assert.equal(buildPositionDeepLink({ bookId: '123', chapterUid: '7', range: '2-1' }), null)
+  assert.equal(buildReviewDeepLink(null), null)
+})

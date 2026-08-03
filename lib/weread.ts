@@ -1,5 +1,6 @@
 const WEREAD_GATEWAY = 'https://i.weread.qq.com/api/agent/gateway'
 const SKILL_VERSION = '1.0.3'
+const WEREAD_REQUEST_TIMEOUT_MS = 20_000
 
 export async function wereadFetch(apiKey: string, apiName: string, params: Record<string, unknown> = {}) {
   // Per SKILL spec: all business params must be flat at top level alongside api_name and skill_version
@@ -14,6 +15,7 @@ export async function wereadFetch(apiKey: string, apiName: string, params: Recor
       skill_version: SKILL_VERSION,
       ...params,
     }),
+    signal: AbortSignal.timeout(WEREAD_REQUEST_TIMEOUT_MS),
   })
 
   // Always parse response body — the SKILL spec says errcode in body indicates errors,
