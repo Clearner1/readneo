@@ -123,10 +123,11 @@ curl --fail http://127.0.0.1:3000/
 If the rolled-back service does not become healthy, restore the previously
 recorded SHA in the same way. Do not delete releases during an incident.
 
-## Enabling automatic production deployment later
+## Automatic production deployment
 
-After several successful manual releases, add a `push` trigger for the
-`production` branch to `.github/workflows/deploy.yml`:
+Every push to the `production` branch runs verification, builds an immutable
+standalone artifact, and deploys it to production. The workflow can also be
+started manually from GitHub Actions:
 
 ```yaml
 on:
