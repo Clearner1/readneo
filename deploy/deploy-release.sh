@@ -70,6 +70,7 @@ release_dir="${RELEASES_DIR}/${sha}"
 [[ ! -e "${release_dir}" && ! -L "${release_dir}" ]] || die "release already exists: ${sha}"
 
 staging_dir="$(mktemp -d "${RELEASES_DIR}/.staging-${sha}.XXXXXX")"
+chmod 0755 "${staging_dir}"
 trap 'cleanup_tree "${staging_dir:-}"' EXIT
 
 python3 - "${archive}" "${sha}" "${staging_dir}" <<'PY'
