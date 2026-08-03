@@ -135,6 +135,15 @@ while IFS= read -r -d '' link; do
   [[ "${resolved_link}" == "${staging_dir}/"* ]] || die "release symlink resolves outside the release"
 done < <(find "${staging_dir}" -type l -print0)
 
+# The deployment process uses a restrictive umask, while the application runs
+# as a separate unprivileged user. Release artifacts never contain secrets, so
+# normalize their read/traverse permissions before handing them to systemd.
+find "${staging_dir}" -type d -exec chmod u+rwx,go+rx {} +
+find "${staging_dir}" -type f -exec chmod u+rw,go+r,go-w {} +
+
+[[ -r "${staging_dir}/node_modules/next/package.json" ]] \
+  || die "Next.js runtime is not readable after extraction"
+
 mv -- "${staging_dir}" "${release_dir}"
 trap - EXIT
 
