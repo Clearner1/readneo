@@ -79,6 +79,11 @@ jobs:
           done < <(find "${release_root}" -type l -print0)
           echo "Pruned ${dangling_links} dangling standalone symlink(s)."
 
+          test -f "${release_root}/node_modules/next/package.json"
+          node -e \
+            'require.resolve("next", { paths: [process.argv[1]] })' \
+            "${release_root}"
+
           tar \
             --create \
             --gzip \
