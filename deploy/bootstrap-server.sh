@@ -81,15 +81,15 @@ fi
 
 install -o root -g root -m 0644 "${unit_template}" "${UNIT_FILE}"
 
-sudoers_tmp="$(mktemp /etc/sudoers.d/.readneo-deploy.XXXXXX)"
+sudoers_tmp="$(mktemp /tmp/readneo-sudoers.XXXXXX)"
 trap 'rm -f -- "${sudoers_tmp:-}"' EXIT
 cat > "${sudoers_tmp}" <<'SUDOERS'
-Cmnd_Alias READNEO_SYSTEMD = /usr/bin/systemctl restart readneo.service, /usr/bin/systemctl is-active readneo.service
-readneo-deploy ALL=(root) NOPASSWD: READNEO_SYSTEMD
+readneo-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart readneo.service, /usr/bin/systemctl is-active readneo.service
 SUDOERS
 chmod 0440 "${sudoers_tmp}"
 visudo -cf "${sudoers_tmp}" >/dev/null
-mv -f -- "${sudoers_tmp}" "${SUDOERS_FILE}"
+install -o root -g root -m 0440 "${sudoers_tmp}" "${SUDOERS_FILE}"
+rm -f -- "${sudoers_tmp}"
 trap - EXIT
 
 systemctl daemon-reload
