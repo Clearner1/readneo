@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
+import { FavoriteButton } from '@/components/favorite-button'
 import { ArrowLeft, BookOpen, Copy, Check, ExternalLink, MessageSquare, Pencil, Star, Users, ChevronDown } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -101,7 +102,10 @@ export function BookDetailView({ bookId }: { bookId: string }) {
             </>
           ) : (
             <>
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground text-balance md:text-3xl">{title}</h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground text-balance md:text-3xl">{title}</h1>
+                <FavoriteButton bookId={bookId} showLabel />
+              </div>
               <p className="text-base text-muted-foreground">{author}</p>
 
               <div className="flex flex-wrap gap-2">

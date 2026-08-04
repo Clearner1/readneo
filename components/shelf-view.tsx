@@ -1,15 +1,19 @@
 'use client'
 
 import { useShelf } from '@/hooks/use-weread'
+import { useWeReadStore } from '@/lib/store'
+import { getFavoriteBookIds } from '@/lib/favorites'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { BookOpen } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { FavoriteButton } from '@/components/favorite-button'
 
 export function ShelfView() {
   const { data, isLoading } = useShelf()
+  const favoriteBooks = useWeReadStore((state) => state.favoriteBooks)
 
   const books = data?.books || []
   const albums = data?.albums || []
@@ -17,6 +21,10 @@ export function ShelfView() {
     ...(Array.isArray(books) ? books : []),
     ...(Array.isArray(albums) ? albums : []),
   ]
+  const favoriteBookIds = getFavoriteBookIds(favoriteBooks)
+  const favoriteShelfBooks = favoriteBookIds
+    .map((bookId) => allBooks.find((book) => getBookId(book) === bookId))
+    .filter((book): book is Record<string, unknown> => Boolean(book))
   const totalCount = allBooks.length + (data?.mp ? 1 : 0)
 
   return (
@@ -33,6 +41,7 @@ export function ShelfView() {
           <TabsTrigger value="all" className="h-8 px-4 text-[13px]">{"全部"}</TabsTrigger>
           <TabsTrigger value="reading" className="h-8 px-4 text-[13px]">{"在读"}</TabsTrigger>
           <TabsTrigger value="finished" className="h-8 px-4 text-[13px]">{"已读"}</TabsTrigger>
+          <TabsTrigger value="favorites" className="h-8 px-4 text-[13px]">{"收藏"}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="all" className="mt-5">
@@ -56,12 +65,28 @@ export function ShelfView() {
             loading={isLoading}
           />
         </TabsContent>
+        <TabsContent value="favorites" className="mt-5">
+          <BookGrid books={favoriteShelfBooks} loading={isLoading} emptyText="暂无收藏书籍" />
+        </TabsContent>
       </Tabs>
     </div>
   )
 }
 
-function BookGrid({ books, loading }: { books: Record<string, unknown>[]; loading: boolean }) {
+function getBookId(book: Record<string, unknown>): string {
+  const bookInfo = (book.bookInfo || book) as Record<string, unknown>
+  return String(bookInfo.bookId || '').trim()
+}
+
+function BookGrid({
+  books,
+  loading,
+  emptyText = '暂无书籍',
+}: {
+  books: Record<string, unknown>[]
+  loading: boolean
+  emptyText?: string
+}) {
   if (loading) {
     return (
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
@@ -83,7 +108,7 @@ function BookGrid({ books, loading }: { books: Record<string, unknown>[]; loadin
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
             <BookOpen className="h-5 w-5 text-muted-foreground" />
           </div>
-          <p className="text-[15px] text-muted-foreground">{"暂无书籍"}</p>
+          <p className="text-[15px] text-muted-foreground">{emptyText}</p>
         </CardContent>
       </Card>
     )
@@ -96,38 +121,45 @@ function BookGrid({ books, loading }: { books: Record<string, unknown>[]; loadin
         const title = (bookInfo.title || '未知书名') as string
         const author = (bookInfo.author || '未知作者') as string
         const cover = (bookInfo.cover || bookInfo.coverUrl || '') as string
-        const bookId = (bookInfo.bookId || '') as string
+        const bookId = getBookId(book)
 
         return (
-          <Link
-            key={bookId || i}
-            href={bookId ? `/book/${bookId}` : '#'}
-            className="group flex flex-col gap-2.5"
-          >
-            <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-muted shadow-sm ring-1 ring-border/50 transition-all duration-200 group-hover:shadow-lg group-hover:ring-border group-hover:-translate-y-0.5">
-              {cover ? (
-                <Image
-                  src={cover}
-                  alt={title}
-                  fill
-                  className="object-cover"
-                  unoptimized
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center bg-muted">
-                  <BookOpen className="h-8 w-8 text-muted-foreground/50" />
-                </div>
-              )}
-            </div>
-            <div className="flex flex-col gap-0.5 px-0.5">
-              <span className="text-[13px] font-medium text-foreground line-clamp-2 leading-snug">
-                {title}
-              </span>
-              <span className="text-xs text-muted-foreground line-clamp-1">
-                {author}
-              </span>
-            </div>
-          </Link>
+          <div key={bookId || i} className="group relative flex flex-col gap-2.5">
+            <Link
+              href={bookId ? `/book/${bookId}` : '#'}
+              className="flex flex-col gap-2.5"
+            >
+              <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-muted shadow-sm ring-1 ring-border/50 transition-all duration-200 group-hover:shadow-lg group-hover:ring-border group-hover:-translate-y-0.5">
+                {cover ? (
+                  <Image
+                    src={cover}
+                    alt={title}
+                    fill
+                    className="object-cover"
+                    unoptimized
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center bg-muted">
+                    <BookOpen className="h-8 w-8 text-muted-foreground/50" />
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-col gap-0.5 px-0.5">
+                <span className="text-[13px] font-medium text-foreground line-clamp-2 leading-snug">
+                  {title}
+                </span>
+                <span className="text-xs text-muted-foreground line-clamp-1">
+                  {author}
+                </span>
+              </div>
+            </Link>
+            {bookId && (
+              <FavoriteButton
+                bookId={bookId}
+                className="absolute right-2 top-2 z-10 shadow-sm"
+              />
+            )}
+          </div>
         )
       })}
     </div>
