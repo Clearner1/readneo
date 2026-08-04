@@ -1,15 +1,15 @@
 import { NextRequest } from 'next/server'
 import {
+  authenticatePrivateApiRequest,
   privateApiFailureResponse,
   privateApiUsageResponse,
-  requirePrivateApiAuth,
 } from '@/lib/private-api-server'
 
 export const runtime = 'nodejs'
 
 export async function GET(request: NextRequest) {
-  const authError = requirePrivateApiAuth(request)
-  if (authError) return authError
+  const auth = authenticatePrivateApiRequest(request)
+  if (!auth.ok) return auth.response
 
   try {
     return privateApiUsageResponse()

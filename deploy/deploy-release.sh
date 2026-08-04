@@ -130,6 +130,12 @@ PY
 [[ -f "${staging_dir}/server.js" && ! -L "${staging_dir}/server.js" ]] || die "standalone server.js is missing"
 [[ -d "${staging_dir}/.next/static" && ! -L "${staging_dir}/.next/static" ]] || die "Next.js static assets are missing"
 [[ -d "${staging_dir}/public" && ! -L "${staging_dir}/public" ]] || die "public assets are missing"
+[[ -f "${staging_dir}/docs/private-api.md" && ! -L "${staging_dir}/docs/private-api.md" ]] \
+  || die "private API documentation is missing"
+[[ -x "${staging_dir}/scripts/readneo-admin.mjs" && ! -L "${staging_dir}/scripts/readneo-admin.mjs" ]] \
+  || die "readNeo administrator CLI is missing or not executable"
+[[ -f "${staging_dir}/lib/private-api-schema.mjs" && ! -L "${staging_dir}/lib/private-api-schema.mjs" ]] \
+  || die "readNeo database schema module is missing"
 while IFS= read -r -d '' link; do
   resolved_link="$(realpath -e -- "${link}")" || die "release contains an unresolved symlink"
   [[ "${resolved_link}" == "${staging_dir}/"* ]] || die "release symlink resolves outside the release"

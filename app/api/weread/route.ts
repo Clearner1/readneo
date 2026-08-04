@@ -1,24 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { wereadFetch } from '@/lib/weread'
+import { validateWereadProxyRequest } from '@/lib/weread-proxy-validation'
+
+export const runtime = 'nodejs'
+
+const MAX_REQUEST_BYTES = 16_384
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
+
+function json(data: unknown, status = 200) {
+  return NextResponse.json(data, { status, headers: NO_STORE_HEADERS })
+}
+
+function originIsAllowed(request: NextRequest): boolean {
+  const origin = request.headers.get('origin')
+  if (!origin) return false
+  try {
+    const expectedOrigin = process.env.READNEO_PUBLIC_URL
+      ? new URL(process.env.READNEO_PUBLIC_URL).origin
+      : request.nextUrl.origin
+    return origin === expectedOrigin
+  } catch {
+    return false
+  }
+}
 
 export async function POST(request: NextRequest) {
+  if (!originIsAllowed(request)) return json({ error: 'Forbidden' }, 403)
+  if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+    return json({ error: 'Invalid request' }, 400)
+  }
+
   try {
-    const body = await request.json()
-    const { apiKey, apiName, ...params } = body
-
-    if (!apiKey || typeof apiKey !== 'string') {
-      return NextResponse.json({ error: 'API Key is required' }, { status: 400 })
+    const declaredLength = Number(request.headers.get('content-length') ?? 0)
+    if (!Number.isFinite(declaredLength) || declaredLength > MAX_REQUEST_BYTES) {
+      return json({ error: 'Invalid request' }, 400)
     }
-
-    if (!apiName || typeof apiName !== 'string') {
-      return NextResponse.json({ error: 'API name is required' }, { status: 400 })
+    const rawBody = await request.text()
+    if (Buffer.byteLength(rawBody, 'utf8') > MAX_REQUEST_BYTES) {
+      return json({ error: 'Invalid request' }, 400)
     }
+    const validated = validateWereadProxyRequest(JSON.parse(rawBody))
+    if (!validated) return json({ error: 'Invalid request' }, 400)
 
-    const data = await wereadFetch(apiKey, apiName, params)
+    const data = await wereadFetch(validated.apiKey, validated.apiName, validated.params)
 
-    return NextResponse.json(data)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 502 })
+    return json(data)
+  } catch {
+    return json({ error: 'Upstream service unavailable' }, 502)
   }
 }

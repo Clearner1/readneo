@@ -29,20 +29,24 @@
 
 完整使用说明见：[docs/private-api.md](docs/private-api.md)。
 
-readNeo 提供了一组单用户、只读的服务端接口，供外部 AI 获取书架、笔记和阅读统计。接口不透传任意微信读书 `apiName`，统一使用环境变量中的服务端凭证，并要求独立的 Bearer Token。
+readNeo 提供了一组只读的服务端接口，供外部 AI 获取书架、笔记和阅读统计。每个客户端使用独立 Bearer Token，只能读取与该 Token 绑定的微信读书数据。Bearer Token 和邀请只保存 SHA-256 摘要，微信读书 API Key 使用 AES-256-GCM 加密后存入本机 SQLite。
 
-复制 [.env.example](.env.example) 为部署环境的 `.env.local`（或由进程管理器注入），填写：
+多用户模式需要同时配置：
 
 ```bash
-READNEO_WEREAD_API_KEY=你的微信读书 Skill API Key
-READNEO_API_TOKEN=至少32字符的随机访问令牌
+READNEO_MASTER_KEY=64位十六进制主密钥
+READNEO_DATABASE_PATH=/var/lib/readneo/readneo.db
+READNEO_PUBLIC_URL=https://readneo.example.com
 ```
 
-`READNEO_WEREAD_API_KEY` 只在服务端读取，不会返回给请求方，也不会进入客户端 bundle。`READNEO_API_TOKEN` 必须至少 32 个字符；未配置或过短时接口会 fail closed，缺失或错误的令牌都会返回相同的 `401 Unauthorized`。
+主密钥可以使用 `openssl rand -hex 32` 生成。生产部署通过 systemd `StateDirectory=readneo` 创建权限为 `0700` 的 `/var/lib/readneo`。完整迁移和邀请命令见 [docs/deployment.md](docs/deployment.md)。
+
+旧的 `READNEO_WEREAD_API_KEY` + `READNEO_API_TOKEN` 单用户配置仍可继续使用；启用空的多用户数据库时会将它们一次性迁移为 owner。只配置主密钥或数据库路径其中之一会 fail closed，不会静默回退。
 
 可用接口：
 
 - `GET /api/v1`：已鉴权的接口说明
+- `GET /api/v1/docs`：以 Markdown 返回完整 API 文档，便于 AI 自动发现接口
 - `GET /api/v1/books`：书架
 - `GET /api/v1/notebooks`：笔记本概览
 - `GET /api/v1/notes?bookId=<bookId>`：某本书的划线和个人想法，包含可用的微信读书 deep link
@@ -51,17 +55,15 @@ READNEO_API_TOKEN=至少32字符的随机访问令牌
 示例：
 
 ```bash
-export READNEO_API_TOKEN='替换为你的 readNeo API Token'
-curl -H "Authorization: Bearer $READNEO_API_TOKEN" https://readneo.example.com/api/v1/books
-curl -H "Authorization: Bearer $READNEO_API_TOKEN" \
+export READNEO_ACCESS_TOKEN='替换为你的 readNeo Bearer Token'
+curl -H "Authorization: Bearer $READNEO_ACCESS_TOKEN" https://readneo.example.com/api/v1/books
+curl -H "Authorization: Bearer $READNEO_ACCESS_TOKEN" \
   'https://readneo.example.com/api/v1/notes?bookId=你的书籍ID'
-curl -H "Authorization: Bearer $READNEO_API_TOKEN" \
+curl -H "Authorization: Bearer $READNEO_ACCESS_TOKEN" \
   'https://readneo.example.com/api/v1/stats?mode=monthly'
 ```
 
-网页仍然可以使用浏览器本地保存的微信读书 API Key，通过原有 `/api/weread` 代理工作；新增 `/api/v1/*` 则使用服务器环境变量，不会读取浏览器提交的 API Key。这个版本是个人单实例设计，不包含数据库、多用户、写入接口或 MCP 服务。
-
-Token 应定期轮换。轮换时先生成新的 `READNEO_API_TOKEN`，更新服务器环境并重启应用，确认新 Token 可用后再停止使用旧 Token；不要把真实 Token 提交到 Git 或写进 `.env.example`。
+网页仍然可以使用浏览器本地保存的微信读书 API Key，通过受限的 `/api/weread` 只读代理工作；`/api/v1/*` 则通过 Bearer Token 找到各自加密保存的微信读书 Key。项目不包含账户密码、OAuth、JWT、公共注册或微信读书写入接口。
 
 ## 技术栈
 
@@ -74,7 +76,7 @@ Token 应定期轮换。轮换时先生成新的 `READNEO_API_TOKEN`，更新服
 
 ## 隐私
 
-网页端的数据配置仍存储在浏览器本地（localStorage），原有网页请求继续通过服务端代理转发。启用私有 AI 接口后，服务器会在请求时使用 `READNEO_WEREAD_API_KEY` 从微信读书读取数据，并只返回规范化的只读数据；外部调用方必须提供独立的 `READNEO_API_TOKEN`。不要将任一真实凭证写入仓库、日志或客户端代码。
+网页端的数据配置仍存储在浏览器本地（localStorage），网页请求继续通过服务端代理转发。多用户 AI 接口会在服务器内解密当前客户端的微信读书 Key，并只返回规范化的只读数据。服务器管理员和能够读取主密钥的进程仍属于信任边界；不要将任何真实凭证写入仓库、URL、日志或客户端代码。
 
 ## 开发
 

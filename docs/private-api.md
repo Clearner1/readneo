@@ -13,20 +13,19 @@ https://readneo.yzr-stack.top
 所有 `/api/v1/*` 请求都需要 Bearer Token：
 
 ```http
-Authorization: Bearer <READNEO_API_TOKEN>
+Authorization: Bearer <READNEO_ACCESS_TOKEN>
 ```
 
-这里的 `READNEO_API_TOKEN` 是 readNeo 对外 API 的访问令牌；它和
-`READNEO_WEREAD_API_KEY` 不同。后者是服务器访问微信读书 Skill 的内部凭证，不应发送给 AI 或写入 URL。
+这里的 `READNEO_ACCESS_TOKEN` 是邀请兑换后只显示一次的个人访问令牌。每个 Token 只关联一位用户的微信读书数据。它和微信读书 API Key 不同；后者由用户在邀请页面提交，经过验证后使用 AES-256-GCM 加密保存在服务器，不应发送给 AI 或写入 URL。
 
 示例：
 
 ```bash
 export READNEO_BASE_URL='https://readneo.yzr-stack.top'
-export READNEO_API_TOKEN='替换为你的 readNeo API Token'
+export READNEO_ACCESS_TOKEN='替换为你的 readNeo Bearer Token'
 
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/books"
 ```
 
@@ -38,6 +37,7 @@ curl --fail \
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
 | GET | `/api/v1` | 查看接口说明 |
+| GET | `/api/v1/docs` | 获取本 Markdown 文档 |
 | GET | `/api/v1/books` | 获取书架 |
 | GET | `/api/v1/notebooks` | 获取笔记本概览 |
 | GET | `/api/v1/notes?bookId=<bookId>` | 获取一本书的划线和个人想法 |
@@ -47,8 +47,16 @@ curl --fail \
 
 ```bash
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1"
+```
+
+也可以直接读取本 Markdown 文档，便于支持 HTTP 工具的 AI 自动发现接口、参数和示例：
+
+```bash
+curl --fail \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
+  "${READNEO_BASE_URL}/api/v1/docs"
 ```
 
 响应示例：
@@ -57,8 +65,13 @@ curl --fail \
 {
   "name": "readNeo private read API",
   "version": "v1",
-  "authentication": "Authorization: Bearer <READNEO_API_TOKEN>",
+  "authentication": "Authorization: Bearer <READNEO_ACCESS_TOKEN>",
   "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/v1/docs",
+      "description": "Read this API documentation as Markdown"
+    },
     {
       "method": "GET",
       "path": "/api/v1/books",
@@ -72,7 +85,7 @@ curl --fail \
 
 ```bash
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/books"
 ```
 
@@ -109,7 +122,7 @@ curl --fail \
 
 ```bash
 book_id="$(curl --fail -sS \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/books" \
   | jq -r '.books[] | select(.title == "精力管理") | .bookId' \
   | head -n 1)"
@@ -119,7 +132,7 @@ book_id="$(curl --fail -sS \
 
 ```bash
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/notebooks"
 ```
 
@@ -155,7 +168,7 @@ curl --fail \
 
 ```bash
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   --get \
   --data-urlencode "bookId=${book_id}" \
   "${READNEO_BASE_URL}/api/v1/notes"
@@ -210,17 +223,17 @@ curl --fail \
 ```bash
 # 总体统计
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/stats?mode=overall"
 
 # 月度统计
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/stats?mode=monthly&baseTime=1735689600"
 
 # 周统计
 curl --fail \
-  -H "Authorization: Bearer ${READNEO_API_TOKEN}" \
+  -H "Authorization: Bearer ${READNEO_ACCESS_TOKEN}" \
   "${READNEO_BASE_URL}/api/v1/stats?mode=weekly&baseTime=1735689600"
 ```
 
@@ -239,7 +252,7 @@ curl --fail \
 
 ```js
 const baseUrl = 'https://readneo.yzr-stack.top'
-const token = process.env.READNEO_API_TOKEN
+const token = process.env.READNEO_ACCESS_TOKEN
 
 async function readNeo(path) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -281,7 +294,7 @@ console.log(notes.notes)
 | 400 | `invalid_query` | 查询参数缺失、重复或格式不合法 |
 | 401 | `unauthorized` | Token 缺失或错误 |
 | 502 | `upstream_unavailable` | 微信读书上游暂时不可用 |
-| 503 | `service_unavailable` | 服务器没有配置微信读书 Skill Key |
+| 503 | `service_unavailable` | 多用户存储、主密钥或微信读书凭证不可用 |
 | 429 | — | Nginx 请求频率超过限制 |
 
-API 是只读接口，不接受任意 `apiName` 转发，也不支持 POST、PUT 或 DELETE。
+API 是只读接口，不接受任意 `apiName` 转发，也不支持 POST、PUT 或 DELETE。邀请兑换使用独立的网页流程，不属于提供给 AI 的 `/api/v1/*` 接口。

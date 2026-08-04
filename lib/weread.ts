@@ -29,8 +29,7 @@ export async function wereadFetch(apiKey: string, apiName: string, params: Recor
 
   // Check for upgrade_info — SKILL spec mandates we stop and report
   if (data.upgrade_info) {
-    const info = data.upgrade_info as Record<string, unknown>
-    console.warn('[weread] upgrade_info received:', info.message)
+    console.warn('[weread] upgrade_info received')
   }
 
   // Check errcode

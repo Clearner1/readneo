@@ -14,6 +14,9 @@ Environment=PORT=3000
 EnvironmentFile=/etc/readneo/readneo.env
 ExecStart=/usr/bin/node /opt/readneo/current/server.js
 UMask=0027
+StateDirectory=readneo
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/readneo
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=20s

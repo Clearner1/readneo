@@ -2,7 +2,11 @@
   "name": "my-project",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "scripts": {
+    "admin": "node scripts/readneo-admin.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

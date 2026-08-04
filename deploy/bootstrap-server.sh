@@ -14,6 +14,15 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 
+if ! /usr/bin/node -e '
+  const [major, minor] = process.versions.node.split(".").map(Number)
+  if (major < 22 || (major === 22 && minor < 16)) process.exit(1)
+  require("node:sqlite")
+'; then
+  echo "Node.js 22.16 or newer with node:sqlite is required." >&2
+  exit 1
+fi
+
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 deploy_script="${script_dir}/deploy-release.sh"
 unit_template="${script_dir}/readneo.service"
@@ -72,7 +81,11 @@ if [[ ! -e "${ENV_FILE}" ]]; then
   chown root:root "${env_tmp}"
   printf '%s\n' \
     'READNEO_WEREAD_API_KEY=' \
-    'READNEO_API_TOKEN=' > "${env_tmp}"
+    'READNEO_API_TOKEN=' \
+    '# Enable these two values together after generating a 32-byte master key:' \
+    '# READNEO_MASTER_KEY=' \
+    '# READNEO_DATABASE_PATH=/var/lib/readneo/readneo.db' \
+    '# READNEO_PUBLIC_URL=https://readneo.example.com' > "${env_tmp}"
   mv -f -- "${env_tmp}" "${ENV_FILE}"
 else
   chown root:root "${ENV_FILE}"

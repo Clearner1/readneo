@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
 import { isPrivateApiTokenValid } from '../lib/private-api-auth.ts'
+import {
+  PRIVATE_API_DOCS_HEADERS,
+  PRIVATE_API_USAGE,
+  readPrivateApiDocumentation,
+} from '../lib/private-api-docs.ts'
 import { normalizeNotes } from '../lib/private-api-normalize.ts'
 import { parseBookId, parseStatsParams } from '../lib/private-api-validation.ts'
 import {
@@ -68,4 +75,27 @@ test('deep links return null when required position data is invalid', () => {
   assert.equal(buildPositionDeepLink({ bookId: '123', chapterUid: '0', range: '1-2' }), null)
   assert.equal(buildPositionDeepLink({ bookId: '123', chapterUid: '7', range: '2-1' }), null)
   assert.equal(buildReviewDeepLink(null), null)
+})
+
+test('private API docs response serves the single source Markdown with safe headers', () => {
+  const expected = readFileSync(join(process.cwd(), 'docs', 'private-api.md'), 'utf8')
+
+  assert.equal(readPrivateApiDocumentation(), expected)
+  assert.deepEqual(PRIVATE_API_DOCS_HEADERS, {
+    'Cache-Control': 'no-store',
+    Vary: 'Authorization',
+    'Content-Type': 'text/markdown; charset=utf-8',
+  })
+  assert.match(expected, /GET \| `\/api\/v1\/docs` \|/)
+})
+
+test('private API root discovery stays aligned with the Markdown endpoint list', () => {
+  const documentation = readPrivateApiDocumentation()
+
+  assert.ok(PRIVATE_API_USAGE.endpoints.some((endpoint) => (
+    endpoint.method === 'GET' && endpoint.path === '/api/v1/docs'
+  )))
+  for (const endpoint of PRIVATE_API_USAGE.endpoints) {
+    assert.ok(documentation.includes(endpoint.path.split('?')[0]), endpoint.path)
+  }
 })
