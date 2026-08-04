@@ -27,6 +27,8 @@
 
 ## 个人私有 AI 数据接口
 
+完整使用说明见：[docs/private-api.md](docs/private-api.md)。
+
 readNeo 提供了一组单用户、只读的服务端接口，供外部 AI 获取书架、笔记和阅读统计。接口不透传任意微信读书 `apiName`，统一使用环境变量中的服务端凭证，并要求独立的 Bearer Token。
 
 复制 [.env.example](.env.example) 为部署环境的 `.env.local`（或由进程管理器注入），填写：
